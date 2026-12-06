@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:ui' show PointMode;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +13,8 @@ import 'package:url_launcher/url_launcher.dart';
 // ---------------------------------------------------------------
 // THEMES: colours come from the theme chosen in Settings
 // ---------------------------------------------------------------
+enum BackdropStyle { gradient, carpet, sunset, ember }
+
 class AppTheme {
   final String name;
   final Color primary; // strong colour (SOS button, icons)
@@ -19,6 +23,8 @@ class AppTheme {
   final bool dark;
   final Color surface; // cards and bubbles
   final Color onSurface; // text on cards and bubbles
+  final BackdropStyle backdrop; // plain gradient or a painted background
+  final Color? swatch; // colour of the circle in Settings
   const AppTheme(
     this.name,
     this.primary,
@@ -27,6 +33,8 @@ class AppTheme {
     this.dark = false,
     this.surface = Colors.white,
     this.onSurface = const Color(0xDD000000),
+    this.backdrop = BackdropStyle.gradient,
+    this.swatch,
   });
 }
 
@@ -58,6 +66,39 @@ const List<AppTheme> kThemes = [
     surface: Color(0xFF241B2E),
     onSurface: Color(0xDDFFFFFF),
   ),
+  AppTheme(
+    'Persian Red',
+    Color(0xFFD32F2F),
+    Color(0xFF2A0707),
+    Color(0xFFD4A24C),
+    dark: true,
+    surface: Color(0xCC3B0D0D),
+    onSurface: Color(0xDDFFFFFF),
+    backdrop: BackdropStyle.carpet,
+    swatch: Color(0xFF8B1A1A),
+  ),
+  AppTheme(
+    'Sunset Blur',
+    Color(0xFFE0344E),
+    Color(0xFF5A1518),
+    Color(0xFFFFC27A),
+    dark: true,
+    surface: Color(0xCC2A0C12),
+    onSurface: Color(0xDDFFFFFF),
+    backdrop: BackdropStyle.sunset,
+    swatch: Color(0xFFE8803A),
+  ),
+  AppTheme(
+    'Ember Glow',
+    Color(0xFFE8432B),
+    Color(0xFF3A0A12),
+    Color(0xFFF2B01E),
+    dark: true,
+    surface: Color(0xCC2A0710),
+    onSurface: Color(0xDDFFFFFF),
+    backdrop: BackdropStyle.ember,
+    swatch: Color(0xFFF2B01E),
+  ),
 ];
 
 // The theme currently in use (changing it rebuilds the whole app).
@@ -67,6 +108,8 @@ Color get kDarkPink => kThemes[themeIndex.value].primary;
 Color get kLightPink => kThemes[themeIndex.value].background;
 Color get kGlowPink => kThemes[themeIndex.value].glow;
 Color get kSurface => kThemes[themeIndex.value].surface;
+bool get kHasPlainBackdrop =>
+    kThemes[themeIndex.value].backdrop == BackdropStyle.gradient;
 Color get kOnSurface => kThemes[themeIndex.value].onSurface;
 Color get kGradientEnd =>
     kThemes[themeIndex.value].dark ? const Color(0xFF0D0912) : Colors.white;
@@ -372,15 +415,12 @@ class SafetyApp extends StatelessWidget {
           title: 'Saheli Safe',
           navigatorKey: navigatorKey,
           debugShowCheckedModeBanner: false,
-          builder: (context, child) => Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [t.background, kGradientEnd],
-              ),
-            ),
-            child: child,
+          builder: (context, child) => Stack(
+            fit: StackFit.expand,
+            children: [
+              AppBackdrop(theme: t),
+              if (child != null) child,
+            ],
           ),
           theme: ThemeData(
             brightness: t.dark ? Brightness.dark : Brightness.light,
@@ -636,13 +676,15 @@ class HomeScreen extends StatelessWidget {
         ],
       ),
       body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [kLightPink, kGradientEnd],
-          ),
-        ),
+        decoration: kHasPlainBackdrop
+            ? BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [kLightPink, kGradientEnd],
+                ),
+              )
+            : null,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
@@ -1487,11 +1529,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             children: [
                               CircleAvatar(
                                 radius: 26,
-                                backgroundColor: kThemes[i].primary,
+                                backgroundColor: kThemes[i].swatch ?? kThemes[i].primary,
                                 child: selected == i
                                     ? const Icon(Icons.check,
                                         color: Colors.white)
-                                    : (kThemes[i].dark
+                                    : (kThemes[i].dark &&
+                                            kThemes[i].backdrop ==
+                                                BackdropStyle.gradient
                                         ? const Icon(Icons.dark_mode,
                                             color: Colors.white, size: 22)
                                         : null),
@@ -2299,6 +2343,250 @@ class _SafetyAssistantScreenState extends State<SafetyAssistantScreen> {
 }
 
 // ---------------------------------------------------------------
+// BACKDROPS: the painted backgrounds (carpet, sunset blur, ember glow)
+// ---------------------------------------------------------------
+class AppBackdrop extends StatelessWidget {
+  final AppTheme theme;
+  const AppBackdrop({super.key, required this.theme});
+
+  @override
+  Widget build(BuildContext context) {
+    if (theme.backdrop == BackdropStyle.gradient) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [theme.background, kGradientEnd],
+          ),
+        ),
+        child: const SizedBox.expand(),
+      );
+    }
+    // RepaintBoundary: the picture is drawn once and reused.
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: _BackdropPainter(theme.backdrop),
+        child: const SizedBox.expand(),
+      ),
+    );
+  }
+}
+
+class _BackdropPainter extends CustomPainter {
+  final BackdropStyle style;
+  _BackdropPainter(this.style);
+
+  @override
+  bool shouldRepaint(covariant _BackdropPainter oldDelegate) =>
+      oldDelegate.style != style;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    switch (style) {
+      case BackdropStyle.carpet:
+        _carpet(canvas, size);
+      case BackdropStyle.sunset:
+        _sunset(canvas, size);
+      case BackdropStyle.ember:
+        _ember(canvas, size);
+      case BackdropStyle.gradient:
+        break;
+    }
+  }
+
+  Path _diamond(double cx, double cy, double d) {
+    return Path()
+      ..moveTo(cx, cy - d)
+      ..lineTo(cx + d, cy)
+      ..lineTo(cx, cy + d)
+      ..lineTo(cx - d, cy)
+      ..close();
+  }
+
+  // Dark red carpet: a lattice of diamonds with faint gold lines.
+  void _carpet(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF4A0E0E), Color(0xFF260505)],
+        ).createShader(rect),
+    );
+
+    final d = (size.shortestSide / 4).clamp(64.0, 110.0).toDouble();
+    const gold = Color(0xFFD4A24C);
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = gold.withAlpha(46);
+    final fine = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = gold.withAlpha(30);
+    final dot = Paint()..color = gold.withAlpha(46);
+    final darkFill = Paint()..color = const Color(0x8C0E0A18);
+    final redFill = Paint()..color = const Color(0x4D8A1A1A);
+
+    final rows = (size.height / d).ceil() + 2;
+    final cols = (size.width / (2 * d)).ceil() + 2;
+    for (int r = -1; r < rows; r++) {
+      for (int c = -1; c < cols; c++) {
+        final cx = c * 2 * d + (r.isOdd ? d : 0.0);
+        final cy = r * d;
+        final h = (r * 7 + c * 13).abs() % 5;
+        final path = _diamond(cx, cy, d);
+        if (h == 0) {
+          canvas.drawPath(path, darkFill);
+        } else if (h <= 2) {
+          canvas.drawPath(path, redFill);
+        }
+        canvas.drawPath(path, line);
+        canvas.drawPath(_diamond(cx, cy, d * 0.62), fine);
+        final petal = d * 0.28;
+        for (final o in [
+          Offset(petal, 0),
+          Offset(-petal, 0),
+          Offset(0, petal),
+          Offset(0, -petal),
+        ]) {
+          canvas.drawCircle(Offset(cx + o.dx, cy + o.dy), d * 0.09, dot);
+        }
+        canvas.drawCircle(Offset(cx, cy), d * 0.07, dot);
+      }
+    }
+
+    // soft dark edges so the middle of the screen feels lit
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const RadialGradient(
+          radius: 1.0,
+          colors: [Color(0x00000000), Color(0x59000000)],
+        ).createShader(rect),
+    );
+  }
+
+  // Blurred red, orange, gold and a touch of blue, like a long-exposure photo.
+  void _sunset(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xFF4A0E12),
+            Color(0xFF9E2A2B),
+            Color(0xFFC9702A),
+            Color(0xFF2B0A0A),
+          ],
+          stops: [0.0, 0.40, 0.65, 1.0],
+        ).createShader(rect),
+    );
+
+    void blob(double x, double y, double w, double h, Color color, int alpha) {
+      final r = Rect.fromCenter(
+        center: Offset(size.width * x, size.height * y),
+        width: size.width * w,
+        height: size.height * h,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(r, Radius.circular(size.shortestSide * 0.08)),
+        Paint()
+          ..color = color.withAlpha(alpha)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 48),
+      );
+    }
+
+    blob(0.25, 0.20, 0.70, 0.10, const Color(0xFFFFC27A), 120);
+    blob(0.15, 0.36, 0.55, 0.16, const Color(0xFF6C7EA8), 115);
+    blob(0.75, 0.40, 0.55, 0.22, const Color(0xFFE23B4A), 130);
+    blob(0.50, 0.60, 1.10, 0.10, const Color(0xFFE8A33A), 130);
+    blob(0.30, 0.80, 0.25, 0.12, const Color(0xFFB7D84A), 55);
+    blob(0.70, 0.82, 0.35, 0.14, const Color(0xFFF08A3C), 110);
+    blob(0.55, 0.92, 0.30, 0.08, const Color(0xFFE23B4A), 100);
+
+    // a little darkening so white text stays readable
+    canvas.drawRect(rect, Paint()..color = const Color(0x4D000000));
+  }
+
+  // Dark wine background with soft yellow glows and film grain.
+  void _ember(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF3A0A12), Color(0xFF2A0710)],
+        ).createShader(rect),
+    );
+
+    void glow(double x, double y, double radius, Color color, int alpha) {
+      final center = Offset(size.width * x, size.height * y);
+      final rad = size.shortestSide * radius;
+      canvas.drawCircle(
+        center,
+        rad,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [color.withAlpha(alpha), color.withAlpha(0)],
+            stops: const [0.25, 1.0],
+          ).createShader(Rect.fromCircle(center: center, radius: rad)),
+      );
+    }
+
+    glow(0.02, 0.30, 0.75, const Color(0xFFF2B01E), 200);
+    glow(0.62, 0.56, 0.55, const Color(0xFFF0A020), 180);
+    glow(0.14, 0.93, 0.95, const Color(0xFFF2B01E), 190);
+    glow(0.32, 0.44, 0.45, const Color(0xFFC62828), 170);
+    glow(1.00, 0.62, 0.45, const Color(0xFFC62828), 140);
+    glow(0.00, 0.00, 0.60, const Color(0xFFE8632B), 110);
+
+    // film grain: thousands of tiny light and dark dots
+    final rnd = math.Random(7);
+    final count =
+        (size.width * size.height / 45).clamp(2500.0, 30000.0).toInt();
+    final light = <Offset>[];
+    final dark = <Offset>[];
+    for (int i = 0; i < count; i++) {
+      final p = Offset(
+        rnd.nextDouble() * size.width,
+        rnd.nextDouble() * size.height,
+      );
+      if (i.isEven) {
+        light.add(p);
+      } else {
+        dark.add(p);
+      }
+    }
+    canvas.drawPoints(
+      PointMode.points,
+      light,
+      Paint()
+        ..color = const Color(0x1AFFFFFF)
+        ..strokeWidth = 1.4,
+    );
+    canvas.drawPoints(
+      PointMode.points,
+      dark,
+      Paint()
+        ..color = const Color(0x24000000)
+        ..strokeWidth = 1.4,
+    );
+
+    // a little darkening so white text stays readable
+    canvas.drawRect(rect, Paint()..color = const Color(0x40000000));
+  }
+}
+
+// ---------------------------------------------------------------
 // SMALL REUSABLE WIDGETS: soft card, entrance animation, typing dots
 // ---------------------------------------------------------------
 class SoftCard extends StatelessWidget {
@@ -2532,13 +2820,15 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     final last = _page == _slides.length - 1;
     return Scaffold(
       body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [kLightPink, kGradientEnd],
-          ),
-        ),
+        decoration: kHasPlainBackdrop
+            ? BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [kLightPink, kGradientEnd],
+                ),
+              )
+            : null,
         child: SafeArea(
           child: Column(
             children: [
